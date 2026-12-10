@@ -36,12 +36,13 @@ button,input{font:inherit}header{position:sticky;top:0;z-index:10;padding:14px 1
 .fullControls{display:flex;align-items:center;justify-content:center;gap:24px;margin:26px 0 16px}.fullBtn{border:0;border-radius:50%;background:#20252d;color:#fff;width:58px;height:58px;font-size:23px}.fullBtn.main{width:76px;height:76px;font-size:29px;background:#fff;color:#111}.fullBtn:active{transform:scale(.88)}
 .fullExtra{display:flex;justify-content:center;gap:10px;margin-top:6px}.pill{border:1px solid #303640;background:#171b21;color:#fff;border-radius:999px;padding:10px 15px;font-size:13px}.pill.on{color:#ffd60a}
 .carplayHint{text-align:center;color:#747e8c;font-size:11px;line-height:1.45;margin:18px auto 0;max-width:420px}
+header{background:#121824}.subtitle{color:#aab8cf}.tab.on{background:#9cd8ff;border-color:#9cd8ff;color:#10243a}.genrebar{display:flex;gap:7px;overflow:auto;padding:9px 0 2px;scrollbar-width:none}.genrebar button{white-space:nowrap;border:1px solid #39465b;background:#202a39;color:#e3edf8;border-radius:12px;padding:8px 11px;font-size:13px}.genrebar button.on{background:#315c89;border-color:#76baff}.row{background:#1b2330}.tech{color:#a0aec0}.play{background:#304968}.countryName{color:#e6f1ff}.tools{display:flex;gap:8px;margin-top:8px}.tools button{background:#253144;color:#d9e8ff;border:0;border-radius:9px;padding:7px 10px;font-size:12px}.row .tech.failed{color:#ffb36b}.logo img{loading:lazy}
 </style>
 </head>
 <body>
 <header>
   <div class="topline">
-    <div><h1>RadioRU</h1><div class="subtitle">Русскоязычные станции России и мира</div></div>
+    <div><h1>RadioRU</h1><div class="subtitle">3.0 · Радио мира</div></div>
     <button id="syncBtn" class="syncbtn" aria-label="Обновить">↻</button>
   </div>
   <div id="status">Подготовка…</div>
@@ -52,10 +53,10 @@ button,input{font:inherit}header{position:sticky;top:0;z-index:10;padding:14px 1
     <button class="tab" data-mode="world">Другие страны</button>
     <button class="tab" data-mode="fav">★ Избранное</button>
   </div>
-</header>
+<div class="genrebar" id="genres"></div><div class="tools"><button id="restore">↻ Восстановить</button><button id="logs">История обновлений</button></div></header>
 <div id="banner" class="banner"></div>
 <main id="list"></main>
-<div class="smallnote">Каталог синхронизируется при открытии и повторно во время работы. В него попадают только русскоязычные станции, которые каталог Radio Browser в последней проверке считает рабочими и которые имеют HTTPS-поток. Если поток всё же перестал отвечать, RadioRU скрывает его до следующего запуска. Для части станций каталог указывает не отдельный город, а регион — тогда показывается «город / регион», без выдумывания города.</div>
+<div class="smallnote">Каталог накапливается и не удаляется при сбое зеркала. Станции проверяются при воспроизведении; доступность зависит от сети. Жанры определяются по названию и меткам каталога.</div>
 <div id="player">
   <div id="miniArt" class="miniArt">FM</div>
   <div id="openFull" class="pt"><div id="pn" class="pn"></div><div id="pc" class="pc"></div></div>
@@ -94,14 +95,22 @@ button,input{font:inherit}header{position:sticky;top:0;z-index:10;padding:14px 1
 <script>
 (function(){
 "use strict";
-var CACHE_KEY="radioru-stations-v4";
+var CACHE_KEY="radioru-v7-catalog";
+var BACKUP="radioru-v7-backup", FAV_DATA="radioru-v7-favdata", LOG_KEY="radioru-v7-log";
+function read(k,d){try{return JSON.parse(localStorage.getItem(k))||d;}catch(e){return d;}}
+function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}}
+var favData=read(FAV_DATA,{}), history=read(LOG_KEY,[]), genre="all";
+var genres=[["all","Все жанры"],["dance","🎧 Дискотека"],["news","📰 Новости"],["soviet","📻 Советское"],["humor","😄 Юмор"],["books","🎭 Театр и книги"],["pop","Поп"],["rock","Рок"],["chanson","Шансон"],["other","Другие"]];
+function classify(s){var t=(s.name+" "+(s.tags||"")).toLowerCase(), g=[];var rules={dance:/dance|disco|диск|танцев|club|edm|trance|house|techno/,news:/news|новост|вести|информац|business|бизнес|talk|разговор/,soviet:/ссср|совет|soviet|пионер|ретро ссср|старое радио/,humor:/юмор|анекдот|comedy|комеди|смех|humor|humour/,books:/театр|аудиокниг|аудио.?книг|спектак|литератур|сказк|audiobook|literature|drama|theatre|радиокниг|книж/,pop:/pop|поп|хит|hit/,rock:/rock|рок/,chanson:/шансон|chanson/};Object.keys(rules).forEach(function(k){if(rules[k].test(t))g.push(k);});return g.length?g:["other"];}
+function log(msg){history.unshift(new Date().toLocaleString("ru-RU")+" — "+msg);history=history.slice(0,30);write(LOG_KEY,history);}
+
 var FAV_KEY="radioru-favs-v4";
-var MAX_STATIONS=250;
+var MAX_STATIONS=1800;
 var RESYNC_MS=10*60*1000;
 var BOOTSTRAP=["https://de1.api.radio-browser.info","https://nl1.api.radio-browser.info"];
 var stations=[];
 var bad=new Set();
-var fav=new Set(JSON.parse(localStorage.getItem(FAV_KEY)||"[]"));
+var fav=new Set(read(FAV_KEY,[]));
 var mode="all";
 var current=null;
 var connectingId=null;
@@ -155,30 +164,12 @@ function logoUrl(s){
   var f=(s.favicon||"").trim();if(/^https:\/\//i.test(f))return f;
   try{var h=new URL(s.homepage||"");return "https://www.google.com/s2/favicons?sz=128&domain="+encodeURIComponent(h.hostname);}catch(e){return "";}
 }
-function supported(s){
-  var u=(s.url_resolved||s.url||"").trim();
-  var codec=String(s.codec||"").toUpperCase();
-  var ageOk=true;
-  if(s.lastchecktime_iso8601){var t=Date.parse(s.lastchecktime_iso8601);if(isFinite(t))ageOk=(Date.now()-t)<7*86400000;}
-  var codecOk=Number(s.hls)===1||/MP3|AAC|M4A/.test(codec)||codec==="";
-  return Number(s.lastcheckok)===1 && /^https:\/\//i.test(u) && !Number(s.ssl_error) && ageOk && codecOk;
-}
-function normalize(raw){
-  var seen=new Set(),out=[];
-  raw.forEach(function(s){
-    if(!supported(s))return;
-    var url=(s.url_resolved||s.url||"").trim();
-    var key=(s.stationuuid||"")+"|"+url;
-    if(seen.has(key))return;seen.add(key);
-    out.push({
-      id:s.stationuuid||key,name:(s.name||"Без названия").trim(),url:url,homepage:s.homepage||"",favicon:s.favicon||"",
-      country:s.country||"",countrycode:(s.countrycode||"").toUpperCase(),state:s.state||"",language:s.language||"",codec:s.codec||"",bitrate:Number(s.bitrate)||0,hls:Number(s.hls)||0,
-      lat:(s.geo_lat==null?null:Number(s.geo_lat)),lon:(s.geo_long==null?null:Number(s.geo_long)),clickcount:Number(s.clickcount)||0,lastcheck:s.lastchecktime_iso8601||""
-    });
-  });
-  out.sort(function(a,b){return b.clickcount-a.clickcount;});
-  return out.slice(0,MAX_STATIONS);
-}
+function supported(s){var u=(s.url_resolved||s.url||"").trim();return /^https:\/\//i.test(u)&&!Number(s.ssl_error);}
+function normalize(raw){return (Array.isArray(raw)?raw:[]).filter(supported).map(function(s){var u=(s.url_resolved||s.url).trim();return {id:s.stationuuid||u,name:(s.name||"Без названия").trim(),url:u,urls:[u,s.url].filter(function(x){return /^https:\/\//i.test(x||"");}),homepage:s.homepage||"",favicon:s.favicon||"",country:s.country||"",countrycode:(s.countrycode||"").toUpperCase(),state:s.state||"",language:s.language||"",tags:s.tags||"",codec:s.codec||"",bitrate:Number(s.bitrate)||0,hls:Number(s.hls)||0,lat:s.geo_lat==null?null:Number(s.geo_lat),lon:s.geo_long==null?null:Number(s.geo_long),clickcount:Number(s.clickcount)||0,checked:Number(s.lastcheckok)===1};});}
+function combine(old, fresh){var m=new Map();old.concat(fresh).forEach(function(s){if(!s||!s.id||!s.url)return;var p=m.get(s.id);var urls=Array.from(new Set([s.url].concat(s.urls||[],p?[p.url].concat(p.urls||[]):[]))).filter(function(u){return /^https:\/\//i.test(u);});m.set(s.id,Object.assign({},p||{},s,{urls:urls,tags:s.tags||(p&&p.tags)||""}));});return Array.from(m.values()).sort(function(a,b){return Number(fav.has(b.id))-Number(fav.has(a.id))||(b.clickcount||0)-(a.clickcount||0);}).slice(0,MAX_STATIONS);}
+function saveFav(s){if(fav.has(s.id)){fav.delete(s.id);delete favData[s.id];}else{fav.add(s.id);favData[s.id]=s;}write(FAV_KEY,Array.from(fav));write(FAV_DATA,favData);}
+function refreshFav(){stations.forEach(function(s){if(fav.has(s.id))favData[s.id]=s;});write(FAV_DATA,favData);}
+
 function setStatus(text,kind){statusEl.textContent=text;statusEl.className=kind||"";}
 function showBanner(text){banner.textContent=text;banner.style.display="block";}
 function hideBanner(){banner.style.display="none";}
@@ -198,39 +189,19 @@ async function discoverServers(){
   return Array.from(new Set(candidates));
 }
 async function loadRemote(){
-  var servers=await discoverServers();
-  var path="/json/stations/search?language=russian&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=500";
-  var lastErr=null;
-  for(var i=0;i<servers.length;i++){
-    try{var data=await fetchJSON(servers[i]+path,11000);apiBase=servers[i];return data;}catch(e){lastErr=e;}
-  }
-  throw lastErr||new Error("Нет доступного сервера каталога");
+ var servers=await discoverServers();var path="/json/stations/search?language=russian&hidebroken=false&order=clickcount&reverse=true&limit=2000";
+ var jobs=servers.slice(0,4).map(async function(server){try{return {server:server,rows:normalize(await fetchJSON(server+path,12000))};}catch(e){return {server:server,rows:[]};}});
+ var results=await Promise.all(jobs),rows=[];results.forEach(function(r){rows=combine(rows,r.rows);});if(!rows.length)throw Error("Нет данных");apiBase=results.find(function(r){return r.rows.length;}).server;return {rows:rows,counts:results.map(function(r){return r.rows.length;})};
 }
-function saveCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({ts:Date.now(),stations:stations}));}catch(e){}}
-function loadCache(){
-  try{var c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(c&&Array.isArray(c.stations)&&c.stations.length){stations=c.stations;lastSync=c.ts||0;return true;}}catch(e){}return false;
-}
-async function syncStations(force){
-  if(syncing)return;if(!force&&Date.now()-lastSync<60000)return;
-  syncing=true;syncBtn.innerHTML='<span class="spin">↻</span>';setStatus("Синхронизация списка рабочих станций…","");
-  try{
-    var raw=await loadRemote();
-    var next=normalize(raw);
-    if(!next.length)throw new Error("Каталог вернул пустой список");
-    stations=next;lastSync=Date.now();bad.clear();saveCache();hideBanner();
-    var countries=new Set(stations.map(function(s){return s.countrycode||s.country;})).size;
-    setStatus("✓ Синхронизировано сейчас · "+stations.length+" рабочих станций · "+countries+" стран","okstatus");
-    render();
-  }catch(e){
-    if(!stations.length)loadCache();
-    if(stations.length){setStatus("Каталог сейчас недоступен · показан последний сохранённый список","badstatus");showBanner("Не удалось обновить каталог. RadioRU использует последний успешный список и попробует снова автоматически.");render();}
-    else{setStatus("Не удалось получить список станций","badstatus");showBanner("Нет связи с каталогом радиостанций. Проверь интернет и нажми ↻.");render();}
-  }finally{syncing=false;syncBtn.textContent="↻";}
-}
+function saveCache(){var old=read(CACHE_KEY,null);if(old&&old.stations&&old.stations.length>=40)write(BACKUP,old);return write(CACHE_KEY,{ts:Date.now(),stations:stations});}
+function loadCache(){var rows=[];[BACKUP,"radioru-stations-v4","radioru-stations-v5","radioru-stations-v6","radioru-stations-v6-b1","radioru-stations-v6-b2","radioru-stations-v6-b3",CACHE_KEY].forEach(function(k){var c=read(k,{});rows=combine(rows,c.stations||[]);});stations=combine(rows,Object.values(favData));refreshFav();return !!stations.length;}
+async function recoverFav(){var ids=Array.from(fav).filter(function(id){return !stations.some(function(s){return s.id===id;});});if(!ids.length)return;var rows=await Promise.all(ids.slice(0,100).map(async function(id){for(var base of BOOTSTRAP){try{var r=normalize(await fetchJSON(base+"/json/stations/byuuid/"+encodeURIComponent(id),6000));if(r.length)return r[0];}catch(e){}}return null;}));stations=combine(stations,rows.filter(Boolean));refreshFav();saveCache();}
+async function syncStations(force){if(syncing)return;if(!force&&Date.now()-lastSync<60000)return;syncing=true;syncBtn.innerHTML='<span class="spin">↻</span>';setStatus("Обновление в фоне · "+stations.length+" сохранено", "");try{var result=await loadRemote(),old=stations.length;stations=combine(stations,result.rows);refreshFav();lastSync=Date.now();var saved=saveCache();log("Зеркала: "+result.counts.join("/")+"; каталог "+old+" → "+stations.length);setStatus("✓ "+stations.length+" станций · "+(saved?"резерв сохранён":"память недоступна"),saved?"okstatus":"badstatus");if(result.rows.length<old*.5)showBanner("Получен неполный каталог. Старые станции сохранены.");else hideBanner();render();await recoverFav();render();}catch(e){log("Ошибка каталога; сохранено "+stations.length);setStatus("⚠ Каталог недоступен · сохранено "+stations.length,"badstatus");render();}finally{syncing=false;syncBtn.textContent="↻";}}
+
 function filtered(){
   var term=q.value.trim().toLowerCase();
   return stations.filter(function(s){
-    if(bad.has(s.id))return false;
+    if(genre!=="all"&&!classify(s).includes(genre))return false;
     if(mode==="ru"&&s.countrycode!=="RU")return false;
     if(mode==="world"&&s.countrycode==="RU")return false;
     if(mode==="fav"&&!fav.has(s.id))return false;
@@ -253,7 +224,7 @@ function groupRows(rows){
 }
 function render(){
   var rows=filtered();list.innerHTML="";
-  if(!rows.length){list.innerHTML='<div class="empty">Ничего не найдено.<br>Измени поиск или фильтр.</div>';return;}
+  if(mode==="fav"&&Array.from(fav).some(function(id){return !stations.some(function(s){return s.id===id;});})){showBanner("Часть избранного ещё не найдена в каталоге. Идентификаторы сохранены.");} if(!rows.length){list.innerHTML='<div class="empty">Ничего не найдено.<br>Измени поиск или фильтр.</div>';return;}
   groupRows(rows).forEach(function(c){
     var sec=document.createElement("section");sec.className="country";
     var head=document.createElement("div");head.className="countryHead";head.innerHTML='<div class="countryName">'+flag(c.code)+" "+esc(c.name)+'</div><div class="count">'+c.count+' станц.</div>';sec.appendChild(head);
@@ -275,13 +246,13 @@ function render(){
 function stationRow(s,idx,total,cname,place){
   var r=document.createElement("div");var cls="row"+(total===1?" only":idx===0?" first":idx===total-1?" last":"");if(current&&current.id===s.id)cls+=" active";if(connectingId===s.id)cls+=" connecting";r.className=cls;
   var lb=document.createElement("div");lb.className="logo";var lu=logoUrl(s);
-  if(lu){var im=document.createElement("img");im.src=lu;im.alt=s.name;im.referrerPolicy="no-referrer";im.onerror=function(){lb.textContent=(s.name||"FM").slice(0,5).toUpperCase();};lb.appendChild(im);}else lb.textContent=(s.name||"FM").slice(0,5).toUpperCase();
+  if(lu){var im=document.createElement("img");im.loading="lazy";im.src=lu;im.alt=s.name;im.referrerPolicy="no-referrer";im.onerror=function(){lb.textContent=(s.name||"FM").slice(0,5).toUpperCase();};lb.appendChild(im);}else lb.textContent=(s.name||"FM").slice(0,5).toUpperCase();
   var pb=document.createElement("button");pb.className="play";
   if(connectingId===s.id){pb.innerHTML='<span class="spin">◌</span>';pb.setAttribute("aria-label","Подключение");}
   else{pb.textContent=(current&&current.id===s.id&&!audio.paused)?"❚❚":"▶";}
   pb.onclick=function(){haptic();play(s,cname,place);};
-  var m=document.createElement("div");m.className="meta";m.innerHTML='<div class="name">'+esc(s.name)+'</div><div class="loc">'+flag(s.countrycode)+' '+esc(cname)+' · '+esc(place)+'</div><div class="tech">'+esc(s.codec||"аудио")+(s.bitrate?" · "+s.bitrate+" kbps":"")+'</div>';
-  var fb=document.createElement("button");fb.className="fav "+(fav.has(s.id)?"on":"");fb.textContent=fav.has(s.id)?"★":"☆";fb.onclick=function(){haptic();fav.has(s.id)?fav.delete(s.id):fav.add(s.id);localStorage.setItem(FAV_KEY,JSON.stringify(Array.from(fav)));render();};
+  var m=document.createElement("div");m.className="meta";m.innerHTML='<div class="name">'+esc(s.name)+'</div><div class="loc">'+flag(s.countrycode)+' '+esc(cname)+' · '+esc(place)+'</div><div class="tech">'+esc((bad.has(s.id)?"Не подключилось · ":"")+(genres.find(function(g){return g[0]===classify(s)[0];})||["","Другие"])[1]+" · "+(s.codec||"аудио"))+(s.bitrate?" · "+s.bitrate+" kbps":"")+'</div>';
+  var fb=document.createElement("button");fb.className="fav "+(fav.has(s.id)?"on":"");fb.textContent=fav.has(s.id)?"★":"☆";fb.onclick=function(){haptic();saveFav(s);render();};
   r.appendChild(lb);r.appendChild(pb);r.appendChild(m);r.appendChild(fb);return r;
 }
 
@@ -326,7 +297,7 @@ function clearMediaSession(){
   }catch(e){}
 }
 function playableStations(){
-  return stations.filter(function(s){return !bad.has(s.id);});
+  return filtered();
 }
 function playAdjacent(delta){
   if(!stations.length)return;
@@ -429,6 +400,7 @@ function closeFullPlayerFn(){
   stopHeroCycle();
 }
 function stopPlayback(){
+  attempt++;
   haptic();
   clearTimeout(playTimer);connectingId=null;
   audio.pause();audio.removeAttribute("src");audio.load();
@@ -436,7 +408,10 @@ function stopPlayback(){
   clearMediaSession();closeFullPlayerFn();render();
 }
 
-function markBad(s){bad.add(s.id);if(connectingId===s.id)connectingId=null;if(current&&current.id===s.id){audio.pause();audio.removeAttribute("src");audio.load();current=null;player.style.display="none";setMiniArtwork(null);clearMediaSession();closeFullPlayerFn();}showBanner("Поток «"+s.name+"» сейчас не отвечает. Станция скрыта до следующей синхронизации.");render();}
+var attempt=0, streamIndex=0, streamList=[];
+function markBad(s){if(!s||!current||current.id!==s.id)return;clearTimeout(playTimer);if(streamIndex+1<streamList.length){streamIndex++;startStream(s);return;}attempt++;bad.add(s.id);connectingId=null;current=null;audio.pause();audio.removeAttribute("src");audio.load();player.style.display="none";clearMediaSession();closeFullPlayerFn();showBanner("«"+s.name+"» не подключилась. Станция сохранена, можно повторить.");render();}
+function startStream(s){var token=++attempt;audio.src=streamList[streamIndex];setConnecting(s,countryName(s),placeName(s));clearTimeout(playTimer);playTimer=setTimeout(function(){if(token===attempt&&connectingId===s.id)markBad(s);},15000);audio.play().catch(function(e){if(token===attempt&&e.name!=="AbortError")markBad(s);});}
+
 function countClick(s){if(!apiBase||!s.id)return;fetch(apiBase+"/json/url/"+encodeURIComponent(s.id),{cache:"no-store"}).catch(function(){});}
 function setConnecting(s,cname,place){
   connectingId=s.id;
@@ -449,25 +424,8 @@ function setConnecting(s,cname,place){
   updateFullPlayer();
   render();
 }
-function play(s,cname,place){
-  if(current&&current.id===s.id){
-    if(connectingId===s.id){pc.textContent=cname+" · "+place+" · уже подключается…";return;}
-    if(audio.paused){
-      setConnecting(s,cname,place);
-      audio.play().catch(function(){markBad(s);});
-    }else{
-      audio.pause();
-    }
-    return;
-  }
-  clearTimeout(playTimer);
-  current=s;
-  audio.src=s.url;
-  setConnecting(s,cname,place);
-  countClick(s);
-  playTimer=setTimeout(function(){if(current&&current.id===s.id&&audio.readyState<2)markBad(s);},10000);
-  audio.play().catch(function(){markBad(s);});
-}
+function play(s,cname,place){if(current&&current.id===s.id){if(connectingId===s.id)return;if(!audio.paused){audio.pause();return;} }clearTimeout(playTimer);bad.delete(s.id);current=s;streamIndex=0;streamList=Array.from(new Set([s.url].concat(s.urls||[])));startStream(s);countClick(s);if(fullPlayer.classList.contains("open"))refreshFullVisual(false);}
+
 audio.onloadstart=function(){
   if(current){
     connectingId=current.id;
@@ -494,7 +452,7 @@ audio.onpause=function(){
 };
 audio.onerror=function(){if(current)markBad(current);};
 audio.onwaiting=function(){if(current){pc.textContent=countryName(current)+" · "+placeName(current)+" · буферизация…";toggle.innerHTML='<span class="spin">◌</span>';connectingId=current.id;updateFullPlayer();render();}};
-audio.onstalled=audio.onwaiting;
+audio.onstalled=function(){if(current)pc.textContent="Буферизация…";};
 toggle.onclick=function(){
   haptic();
   if(!current)return;
@@ -519,8 +477,7 @@ nextStation.onclick=function(){playAdjacent(1);};
 fullFav.onclick=function(){
   if(!current)return;
   haptic();
-  fav.has(current.id)?fav.delete(current.id):fav.add(current.id);
-  localStorage.setItem(FAV_KEY,JSON.stringify(Array.from(fav)));
+  saveFav(current);
   updateFullPlayer();render();
 };
 refreshVisual.onclick=function(){haptic();refreshFullVisual(true);};
@@ -552,6 +509,9 @@ function applyWeather(d,timeEl,wEl){
 }
 function init(){
   setupMediaSession();
+  var bar=document.getElementById("genres");genres.forEach(function(g){var b=document.createElement("button");b.textContent=g[1];b.className=g[0]==="all"?"on":"";b.onclick=function(){genre=g[0];bar.querySelectorAll("button").forEach(function(x){x.classList.toggle("on",x===b);});render();};bar.appendChild(b);});
+  document.getElementById("restore").onclick=function(){loadCache();bad.clear();genre="all";mode="all";q.value="";bar.querySelectorAll("button").forEach(function(b,i){b.classList.toggle("on",i===0);});document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.mode==="all");});render();syncStations(true);};
+  document.getElementById("logs").onclick=function(){alert(history.join("\n")||"История пока пуста");};
   if(loadCache()){setStatus("Загружен сохранённый список · обновляю…","");render();}
   syncStations(true);
   window.addEventListener("pageshow",function(){if(Date.now()-lastSync>60000)syncStations(true);});
