@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="radioru-version" content="310">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f1115">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -42,7 +43,7 @@ header{background:#121824}.subtitle{color:#aab8cf}.tab.on{background:#9cd8ff;bor
 <body>
 <header>
   <div class="topline">
-    <div><h1>RadioRU</h1><div class="subtitle">3.0 · Радио мира</div></div>
+    <div><h1>RadioRU</h1><div class="subtitle">3.1 · Автообновление</div></div>
     <button id="syncBtn" class="syncbtn" aria-label="Обновить">↻</button>
   </div>
   <div id="status">Подготовка…</div>
@@ -519,6 +520,43 @@ function init(){
   setInterval(function(){syncStations(true);},RESYNC_MS);
 }
 init();
+})();
+</script>
+<script>
+(function(){
+"use strict";
+var version=Number(document.querySelector('meta[name="radioru-version"]').content), pending=0, busy=false, last=0;
+function apply(){
+  if(!pending || document.hidden)return;
+  var a=document.getElementById("audio");
+  if(a && !a.paused)return;
+  if(document.querySelector(".connecting"))return;
+  var u=new URL("index.html",location.href);
+  u.searchParams.set("v",String(pending));
+  if(location.href!==u.href)location.replace(u.href);
+}
+async function check(){
+  if(busy||document.hidden||Date.now()-last<15000)return;
+  busy=true;last=Date.now();
+  var ctrl=new AbortController(), timer=setTimeout(function(){ctrl.abort();},8000);
+  try{
+    var u=new URL("index.html",location.href);
+    u.searchParams.set("_update",String(Date.now()));
+    var r=await fetch(u.href,{cache:"no-store",signal:ctrl.signal});
+    if(!r.ok)return;
+    var doc=new DOMParser().parseFromString(await r.text(),"text/html");
+    var m=doc.querySelector('meta[name="radioru-version"]');
+    var n=m?Number(m.content):0;
+    if(Number.isSafeInteger(n)&&n>version){pending=n;apply();}
+  }catch(e){}finally{clearTimeout(timer);busy=false;}
+}
+window.addEventListener("pageshow",check);
+window.addEventListener("focus",check);
+window.addEventListener("online",check);
+document.addEventListener("visibilitychange",function(){if(!document.hidden){apply();check();}});
+setInterval(function(){apply();check();},60000);
+setInterval(apply,3000);
+check();
 })();
 </script>
 </body>
